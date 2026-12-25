@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Tahta kodu</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: #12343b; color: #fff; font: 18px/1.5 system-ui, sans-serif; text-align: center; }
+  main { padding: 24px; max-width: 420px; }
+  h1 { font-size: 24px; margin: 0 0 12px; }
+  #kod { font: bold 64px/1.2 ui-monospace, monospace; margin: 16px 0; white-space: nowrap; }
+  #kod:empty { display: none; }
+</style>
+</head>
+<body>
+<main aria-live="polite">
+  <h1 id="baslik"></h1>
+  <div id="kod"></div>
+  <p id="metin"></p>
+</main>
+<script>
+const yaz = (baslik, metin, kod = "") => {
+  document.getElementById("baslik").textContent = baslik;
+  document.getElementById("metin").textContent = metin;
+  document.getElementById("kod").textContent = kod;
+};
+
+async function kodUret(anahtarHex, soru) {
+  const ham = Uint8Array.from(anahtarHex.match(/../g), h => parseInt(h, 16));
+  const k = await crypto.subtle.importKey("raw", ham, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const h = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("KILIT1|" + soru));
+  return String((new DataView(h).getUint32(0) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
+async function calis() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const yeni = p.get("k"), soru = p.get("c");
+  if (yeni && /^[0-9a-f]{32}$/.test(yeni)) {
+    localStorage.setItem("anahtar", yeni);
+    localStorage.setItem("ad", p.get("a") || "");
+    history.replaceState(null, "", location.pathname);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    yaz("Telefon tanımlandı", (p.get("a") || "") + " — artık tahtadaki karekodu telefonunuzun kamerasıyla okutabilirsiniz.");
+    return;
+  }
+  const anahtar = localStorage.getItem("anahtar");
+  if (!anahtar) {
+    yaz("Bu telefon tanımlı değil", "İdarenin verdiği öğretmen kartındaki karekodu bu telefonla bir kez okutun.");
+  } else if (soru && /^[A-Z2-9]{10}$/.test(soru)) {
+    yaz((p.get("t") || "Tahta") + " için kod", "Bu kodu tahtaya yazın.", await kodUret(anahtar, soru));
+  } else {
+    yaz("Telefon hazır", "Tahtadaki karekodu telefonunuzun kamerasıyla okutun.");
+  }
+}
+const baslat = () => calis().catch(() => yaz("Kod üretilemedi", "Sayfayı telefonun kendi tarayıcısında (Chrome veya Safari) açın."));
+addEventListener("hashchange", baslat);
+baslat();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
